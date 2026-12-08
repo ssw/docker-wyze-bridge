@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.5.0-local.4
+
+Stops go2rtc crashes from leaving cameras without a stream.
+
+- go2rtc updated to v1.10.0. v1.9.14 crashed on a nil DTLS connection
+	when a Wyze stream was torn down, killing every stream; it did so
+	over a hundred times a day once a camera's connection got flaky.
+	v1.10.0 fixes that (AlexxIT/go2rtc#2500) and several other
+	Wyze/TUTK bugs.
+- After go2rtc restarts, every camera's stream is re-added at once.
+	Before, cameras in error or offline waited minutes (backoff, or the
+	30-minute discovery refresh) and showed as unavailable meanwhile.
+
 ## 4.5.0
 
 Runtime **TUTK → WebRTC auto-fallback** for cameras Wyze crippled

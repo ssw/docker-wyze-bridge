@@ -24,8 +24,8 @@ RUN apk add --no-cache curl ca-certificates && \
 
 FROM golang:1.26.4-alpine AS builder
 ARG BRIDGE_REPO=https://github.com/ssw/docker-wyze-bridge
-ARG BRIDGE_COMMIT=9edb558ac45e2b3835dbda3622878d93c8f0b413
-ARG BRIDGE_VERSION=4.5.0-local.3
+ARG BRIDGE_COMMIT=73a57bcf4a15b4112112d1a2257408691be0a91b
+ARG BRIDGE_VERSION=4.5.0-local.4
 RUN apk add --no-cache git ca-certificates
 WORKDIR /src
 RUN git init -q && git remote add origin "${BRIDGE_REPO}" && \
