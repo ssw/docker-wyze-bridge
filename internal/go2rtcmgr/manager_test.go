@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"github.com/IDisposable/docker-wyze-bridge/internal/testutil"
 )
 
 func TestManager_NewManager(t *testing.T) {
@@ -145,6 +147,7 @@ func TestEmitLogLine_PanicTraceIsLoggedAtError(t *testing.T) {
 // A go2rtc that keeps dying is relaunched with backoff instead of being
 // left dead while the bridge carries on serving stale state.
 func TestManager_RestartsGo2RTCAfterUnexpectedExit(t *testing.T) {
+	testutil.LockGo2RTCPort(t)
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
 	fake := filepath.Join(dir, "go2rtc")
@@ -176,6 +179,7 @@ func TestManager_RestartsGo2RTCAfterUnexpectedExit(t *testing.T) {
 }
 
 func TestManager_NoRestartAfterShutdown(t *testing.T) {
+	testutil.LockGo2RTCPort(t)
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
 	fake := filepath.Join(dir, "go2rtc")

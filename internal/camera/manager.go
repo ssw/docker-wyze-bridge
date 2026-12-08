@@ -499,6 +499,51 @@ func (m *Manager) reconnectErrored(ctx context.Context) {
 	wg.Wait()
 }
 
+// ReconnectAll re-registers every camera's stream with go2rtc, whatever
+// state the camera is in and ignoring backoff. Call it after go2rtc
+// restarts: the new process has none of the streams added at runtime, and
+// the regular loops would leave most cameras without one — HealthCheck
+// only notices StateStreaming cameras, reconnectErrored waits out each
+// StateError camera's backoff (up to 5 min), and StateOffline cameras wait
+// for the next discovery refresh (30 min). Until then go2rtc answers
+// "stream not found" for them.
+//
+// Skipped: Gwell publish-only slots, which the go2rtc config file
+// pre-registers (so the new process already has them) and which a re-PUT
+// would knock off gwell-proxy's publish; and cameras already connecting.
+func (m *Manager) ReconnectAll(ctx context.Context) {
+	m.mu.RLock()
+	var toConnect []*Camera
+	for _, c := range m.cameras {
+		if c.GetState() == StateConnecting {
+			continue
+		}
+		if _, protocol := m.streamSourceFor(c); protocol == "gwell" {
+			continue
+		}
+		toConnect = append(toConnect, c)
+	}
+	m.mu.RUnlock()
+
+	if len(toConnect) == 0 {
+		return
+	}
+	m.log.Info().Int("cameras", len(toConnect)).Msg("re-adding camera streams to go2rtc")
+
+	var wg sync.WaitGroup
+	for _, cam := range toConnect {
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		go func(c *Camera) {
+			defer wg.Done()
+			m.connectCamera(ctx, c)
+		}(cam)
+	}
+	wg.Wait()
+}
+
 // SetQuality changes a camera's quality and reconnects.
 func (m *Manager) SetQuality(ctx context.Context, name, quality string) error {
 	cam := m.GetCamera(name)

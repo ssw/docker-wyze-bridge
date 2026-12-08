@@ -27,11 +27,16 @@ type Manager struct {
 	cancel     context.CancelFunc
 
 	// Restart backoff after an unexpected exit: starts at restartMin,
-	// doubles per consecutive failure, capped at restartMax. The camera
-	// health check re-adds streams once go2rtc answers again.
+	// doubles per consecutive failure, capped at restartMax.
 	restartMin time.Duration
 	restartMax time.Duration
 	restarts   int
+
+	// onRestart runs once a restarted go2rtc answers its API. A new
+	// process has none of the streams added at runtime, so this is where
+	// the bridge re-adds them. readyTimeout bounds the wait for the API.
+	onRestart    func()
+	readyTimeout time.Duration
 
 	panicking bool // inside a Go panic/fatal trace on go2rtc's output
 }
@@ -39,14 +44,24 @@ type Manager struct {
 // NewManager creates a new go2rtc process manager.
 func NewManager(binaryPath, configPath string, log zerolog.Logger) *Manager {
 	return &Manager{
-		log:        log,
-		binaryPath: binaryPath,
-		configPath: configPath,
-		apiURL:     "http://127.0.0.1:1984",
-		ready:      make(chan struct{}),
-		restartMin: 2 * time.Second,
-		restartMax: time.Minute,
+		log:          log,
+		binaryPath:   binaryPath,
+		configPath:   configPath,
+		apiURL:       "http://127.0.0.1:1984",
+		ready:        make(chan struct{}),
+		restartMin:   2 * time.Second,
+		restartMax:   time.Minute,
+		readyTimeout: 30 * time.Second,
 	}
+}
+
+// OnRestart sets fn to run each time go2rtc has been restarted after an
+// unexpected exit and its API answers again. Not called for the first
+// Start.
+func (m *Manager) OnRestart(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onRestart = fn
 }
 
 // APIURL returns the base URL for the go2rtc API.
@@ -155,6 +170,40 @@ func (m *Manager) restart(ctx context.Context, ranFor time.Duration) {
 		return
 	}
 	m.log.Warn().Int("attempt", attempt).Msg("go2rtc restarted")
+
+	m.mu.Lock()
+	onRestart, timeout := m.onRestart, m.readyTimeout
+	m.mu.Unlock()
+	if onRestart == nil {
+		return
+	}
+	// Streams can only be added once the API answers; adding them earlier
+	// fails and sends each camera into backoff.
+	if !m.waitHealthy(ctx, timeout) {
+		m.log.Error().Dur("timeout", timeout).Msg("restarted go2rtc not answering; streams not re-added")
+		return
+	}
+	onRestart()
+}
+
+// waitHealthy polls the go2rtc API until it answers, the timeout passes,
+// or ctx ends. Unlike WaitReady it doesn't touch the ready channel, which
+// is closed once, by the first Start.
+func (m *Manager) waitHealthy(ctx context.Context, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if m.IsHealthy(ctx) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 // Stop gracefully stops the go2rtc subprocess.

@@ -189,6 +189,13 @@ func main() {
 	camMgr.SetGo2RTCAPI(go2rtcAPI)
 	webServer.SetGo2RTCAPI(go2rtcAPI)
 
+	// A restarted go2rtc has none of the streams added at runtime; re-add
+	// every camera's at once instead of leaving them to the health and
+	// discovery loops. Embedded go2rtc only (go2rtcMgr is nil otherwise).
+	if go2rtcMgr != nil {
+		go2rtcMgr.OnRestart(func() { camMgr.ReconnectAll(ctx) })
+	}
+
 	// Spawn gwell-proxy sidecar now that the shim is listening and
 	// go2rtc's RTSP server is accepting publishes into the reserved
 	// Gwell slots.
